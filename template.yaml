@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  finbot - Daily Market Digest Bot
+  Lambda + EventBridge + S3 + Discord Webhook
+
+Globals:
+  Function:
+    Timeout: 60
+    MemorySize: 512
+    Runtime: python3.12
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    AllowedValues: [prod, dev]
+
+Resources:
+  ArchiveBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "finbot-archive-${Stage}-${AWS::AccountId}"
+
+  DailyDigestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "finbot-daily-digest-${Stage}"
+      CodeUri: src/
+      Handler: app.handler
+      Environment:
+        Variables:
+          STAGE: !Ref Stage
+          S3_BUCKET_NAME: !Ref ArchiveBucket
+          S3_PREFIX: "runs/"
+          DISCORD_WEBHOOK_PARAM: "/finbot/DISCORD_WEBHOOK_URL"
+          OPENAI_KEY_PARAM: "/finbot/OPENAI_API_KEY"
+          FRED_API_KEY_PARAM: "/finbot/FRED_API_KEY"
+          NEWS_COUNT_MIN: "3"
+          NEWS_COUNT_MAX: "5"
+          NEWS_CANDIDATE_LIMIT_PER_FEED: "20"
+          NEWS_SOURCE_CAP_IN_TOP5: "2"
+          LLM_PRIMARY_MODEL: "gpt-5-mini"
+          LLM_FALLBACK_MODEL: "gpt-5.2"
+          LLM_TEMPERATURE: "0.2"
+          ARCHIVE_TO_S3: "true"
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref ArchiveBucket
+        - SSMParameterReadPolicy:
+            ParameterName: "finbot/*"
+      Events:
+        DailySchedule:
+          Type: Schedule
+          Properties:
+            Schedule: "cron(0 23 * * ? *)"
+            Description: "JST 08:00 daily digest"
+            Enabled: true
+
+Outputs:
+  DailyDigestFunctionArn:
+    Value: !GetAtt DailyDigestFunction.Arn
+  ArchiveBucketName:
+    Value: !Ref ArchiveBucket
